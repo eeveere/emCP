@@ -1,3 +1,5 @@
+![emCP Banner](https://github.com/eeveere/images/blob/21ad7d9da6d71bfa43431dfdfb022cac9b72d13b/emCP-banner.jpg)
+
 # semantic-code-mcp
 
 A local-first TypeScript service for semantic code search. It is being built as a reusable core
