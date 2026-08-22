@@ -1,0 +1,17 @@
+[
+  {
+    "id": "conceptual-authentication",
+    "query": "where are user credentials validated?",
+    "relevantPaths": ["src/authentication.ts"]
+  },
+  {
+    "id": "exact-generation",
+    "query": "activateGeneration",
+    "relevantPaths": ["src/persistence.ts"]
+  },
+  {
+    "id": "mixed-observer-failure",
+    "query": "notify observers without failing the operation",
+    "relevantPaths": ["src/workflow.ts"]
+  }
+]

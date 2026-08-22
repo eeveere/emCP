@@ -1,0 +1,7 @@
+{
+  "chunking": {
+    "targetTokens": 250,
+    "maximumTokens": 400,
+    "overlapTokens": 50
+  }
+}

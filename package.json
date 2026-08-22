@@ -1,0 +1,55 @@
+{
+  "name": "semantic-code-mcp",
+  "version": "0.7.0",
+  "description": "Local semantic code search for MCP-compatible tools",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "bin": {
+    "semantic-code-mcp": "dist/index.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
+    "dev": "tsx src/index.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "link:command": "npm run build && npm link",
+    "start": "node dist/index.js",
+    "test": "vitest run",
+    "test:live": "vitest run tests/integration/live-embedding.test.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.0.0",
+    "ignore": "7.0.6",
+    "picomatch": "4.0.5",
+    "zod": "4.2.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.0.0",
+    "@types/node": "24.3.0",
+    "@types/picomatch": "4.0.3",
+    "eslint": "9.39.2",
+    "prettier": "3.6.2",
+    "tsx": "4.20.5",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.48.1",
+    "vitest": "4.1.10"
+  }
+}

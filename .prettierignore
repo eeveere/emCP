@@ -1,0 +1,7 @@
+node_modules/
+dist/
+coverage/
+.semantic-index/
+.opencode/
+semantic-code.json
+package-lock.json
