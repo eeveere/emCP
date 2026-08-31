@@ -1,5 +1,5 @@
 ![emCP Banner](https://github.com/eeveere/images/blob/21ad7d9da6d71bfa43431dfdfb022cac9b72d13b/emCP-banner.jpg)
-
+[![CI](https://github.com/eeveere/emCP/actions/workflows/main.yml/badge.svg)](https://github.com/eeveere/emCP/actions/workflows/main.yml)
 # emCP
 
 **Local-first semantic code retrieval for AI agents and developer tools.**
