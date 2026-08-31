@@ -10,7 +10,7 @@ repository root. Invalid values fail startup with a field-specific message.
 | `EMBEDDING_BASE_URL`          | `http://127.0.0.1:8081/v1` | OpenAI-compatible API base                                   |
 | `EMBEDDING_MODEL`             | `embedding-model`          | Model identifier sent to the endpoint                        |
 | `EMBEDDING_API_KEY`           | unset                      | Optional bearer token; never logged                          |
-| `EMBEDDING_PROFILE`           | `nomic-v1.5`                  | `generic`, `nomic-v1.5`, or `custom`                         |
+| `EMBEDDING_PROFILE`           | `nomic-v1.5`               | `generic`, `nomic-v1.5`, or `custom`                         |
 | `EMBEDDING_DOCUMENT_PREFIX`   | unset                      | Required document prefix when profile is `custom`            |
 | `EMBEDDING_QUERY_PREFIX`      | unset                      | Required query prefix when profile is `custom`               |
 | `EMBEDDING_DIAGNOSTIC_PREFIX` | unset                      | Required diagnostic prefix when profile is `custom`          |
