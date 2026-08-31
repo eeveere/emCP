@@ -8,10 +8,10 @@ emCP is a lightweight, model-agnostic semantic indexing and retrieval service fo
 
 It is designed to give coding agents and developer tools a durable way to answer questions like:
 
-- _Where is authentication handled?_
-- _What code controls retry behavior?_
-- _Where are errors sanitized before reaching the client?_
-- _Which parts of the repository implement workspace resolution?_
+- *Where is authentication handled?*
+- *What code controls retry behavior?*
+- *Where are errors sanitized before reaching the client?*
+- *Which parts of the repository implement workspace resolution?*
 
 without requiring the model to repeatedly scan an entire repository or depend on a hosted vector database.
 
@@ -355,8 +355,18 @@ Example `semantic-code.json`:
 
 ```json
 {
-  "include": ["src/**/*", "docs/**/*", "*.md"],
-  "exclude": [".git/**", ".semantic-index/**", "node_modules/**", "dist/**", "**/.env*"],
+  "include": [
+    "src/**/*",
+    "docs/**/*",
+    "*.md"
+  ],
+  "exclude": [
+    ".git/**",
+    ".semantic-index/**",
+    "node_modules/**",
+    "dist/**",
+    "**/.env*"
+  ],
   "chunking": {
     "targetTokens": 600,
     "maximumTokens": 900,
