@@ -3,7 +3,6 @@ node_modules/
 .pnpm-store/
 
 # Build and test output
-dist/
 coverage/
 *.tsbuildinfo
 

@@ -1,0 +1,5 @@
+export const MAXIMUM_SEMANTIC_QUERY_LENGTH = 8_192;
+export const MAXIMUM_SEMANTIC_PATH_FILTERS = 50;
+export const MAXIMUM_LEXICAL_QUERY_TERMS = 64;
+export const RECIPROCAL_RANK_FUSION_CONSTANT = 60;
+//# sourceMappingURL=types.js.map
