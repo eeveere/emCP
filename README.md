@@ -3,640 +3,378 @@
 
 # emCP
 
-**Local-first semantic code retrieval for AI agents and developer tools.**
+**Local semantic and keyword search over a folder, for AI agents and for you.**
 
-emCP is a lightweight, model-agnostic semantic indexing and retrieval service for source repositories. It combines embedding-based search with lexical search, persists indexes locally in SQLite, and exposes the result through both a CLI and Model Context Protocol (MCP) tools.
+emCP indexes a folder (source code, documentation, transcripts, notes) into a local SQLite file
+and searches it by meaning and by exact words at the same time. You use it from the command line
+(`semantic-code-mcp`) or give it to an AI agent as Model Context Protocol (MCP) tools. Embeddings
+come from an OpenAI-compatible endpoint that you run, such as `llama-server`. Nothing is sent
+anywhere else, and there is no telemetry.
 
-It is designed to give coding agents and developer tools a durable way to answer questions like:
-
-- _Where is authentication handled?_
-- _What code controls retry behavior?_
-- _Where are errors sanitized before reaching the client?_
-- _Which parts of the repository implement workspace resolution?_
-
-without requiring the model to repeatedly scan an entire repository or depend on a hosted vector database.
-
-> **Local by default. Model agnostic. Built for agents.**
+The package and command are called `semantic-code-mcp`; the project is called emCP.
 
 ---
 
-## Why emCP?
-
-AI coding tools are good at reasoning about code they can see.
-
-The harder problem is deciding **what code should enter the context in the first place**.
-
-Large repositories quickly exceed the useful context window of a model, and exact-string search only works when the model already knows the terminology used by the codebase. Pure vector search has the opposite weakness: it can find conceptually related code while missing strong lexical signals such as identifiers, filenames, and exact technical terms.
-
-emCP treats repository retrieval as its own systems problem.
-
-It builds a persistent local representation of a codebase and combines:
-
-- **semantic similarity** for conceptual retrieval
-- **FTS5 lexical search** for exact-term evidence
-- **incremental indexing** to avoid recomputing unchanged embeddings
-- **atomic index generations** so failed rebuilds never corrupt the searchable index
-- **explicit embedding profiles** so model-specific input conventions remain predictable
-- **MCP tools** so coding agents can query the index directly
-
-The generative model and embedding model remain independent. emCP does not require a particular LLM, coding agent, vector database, or embedding provider.
-
----
-
-## Architecture
+## How it works
 
 ```mermaid
 flowchart LR
-    A[Source Repository] --> B[Safe Repository Discovery]
-    B --> C[Line-Aware Chunk Extraction]
-
-    C --> D[Incremental Index Planner]
-    D --> E[Embedding Client]
-    E --> F[OpenAI-Compatible<br/>Embedding Endpoint]
-
-    D --> G[(SQLite)]
-
-    G --> H[Stored Chunks]
-    G --> I[Float32 Vectors]
-    G --> J[FTS5 Lexical Index]
-    G --> K[Index Generations]
-
-    L[Search Query] --> M[Embedding Profile]
-    M --> E
-
-    L --> N[FTS5 Retrieval]
-    L --> O[Semantic Retrieval]
-
-    J --> N
-    I --> O
-
-    N --> P[Reciprocal Rank Fusion]
-    O --> P
-
-    P --> Q[Ranked Code Chunks]
-
-    Q --> R[CLI]
-    Q --> S[MCP Tools]
-    S --> T[AI Coding Agent]
+    A[Folder] --> B[Scan safely]
+    B --> C[Line-aware chunks]
+    C --> D[Embedding server]
+    C --> E[(SQLite: chunks, vectors, FTS5)]
+    D --> E
+    Q[Query] --> D
+    Q --> F[Keyword search FTS5]
+    E --> F
+    E --> G[Cosine search]
+    D --> G
+    F --> H[Rank fusion]
+    G --> H
+    H --> I[CLI / MCP results]
 ```
 
-At a high level:
-
-1. emCP safely discovers repository files.
-2. Source is split into deterministic, line-aware chunks.
-3. New or changed chunks are sent to an OpenAI-compatible embedding endpoint.
-4. Unchanged vectors are reused from the existing generation.
-5. Chunks, metadata, vectors, and lexical terms are persisted in SQLite.
-6. Search runs semantic and lexical retrieval against the same active generation.
-7. Ranked results are fused using reciprocal-rank fusion.
-8. Results are exposed through the CLI or MCP.
-
-See [`docs/architecture.md`](docs/architecture.md) for the deeper implementation architecture.
-
----
-
-## Key capabilities
-
-### Hybrid code retrieval
-
-Semantic similarity and SQLite FTS5 lexical retrieval run independently and are combined using equal-weight reciprocal-rank fusion.
-
-This lets emCP retrieve code by both **meaning** and **exact terminology**.
-
-For example:
-
-```text
-semantic-code-mcp search "where are errors sanitized?" --limit 5
-```
-
-Search results can include:
-
-- repository-relative path
-- line span
-- detected language
-- token estimate
-- fused relevance score
-- semantic and lexical evidence
-- source chunk content
-
-The public score represents normalized fused ranking, rather than raw cosine similarity.
-
----
-
-### Incremental indexing
-
-Re-indexing a repository does not automatically mean re-embedding the repository.
-
-When the active index is compatible, emCP compares the current extracted chunks against the existing generation and:
-
-- reuses vectors for unchanged embedding inputs
-- embeds only new or changed chunks
-- removes files no longer present in the new snapshot
-- activates the replacement generation atomically
-
-A completely unchanged repository keeps its existing active generation.
-
-Use a forced rebuild only when intentionally replacing the embedding identity or performing a complete re-embed.
-
-```text
-semantic-code-mcp index
-semantic-code-mcp rebuild --force
-```
-
----
-
-### Atomic index generations
-
-emCP does not mutate the currently searchable index in place.
-
-Index builds create a replacement generation. That generation becomes active only after all required embedding batches have been validated and persisted successfully.
-
-If indexing fails or is cancelled:
-
-- the previous generation remains active
-- partially written chunk data is removed
-- searches can continue against the previous valid generation
-
-Superseded generations are retained so searches already in progress can finish against a consistent snapshot.
-
----
-
-### Model-agnostic embeddings
-
-emCP talks to an **OpenAI-compatible embeddings API** and does not bind retrieval behavior to a specific model name.
-
-Embedding behavior is instead selected explicitly through a profile.
-
-Built-in profiles include:
-
-- `generic`
-- `nomic-v1.5`
-- `custom`
-
-For example:
-
-```text
-EMBEDDING_PROFILE=nomic-v1.5
-```
-
-The selected profile controls how document, query, and diagnostic inputs are prepared.
-
-Profile identity and transformation fingerprints are persisted with the index so vectors generated under incompatible input conventions cannot be silently mixed.
-
-emCP never guesses behavior from the model identifier.
-
----
-
-### Adaptive embedding batches
-
-Embedding endpoints vary significantly in how many inputs they can accept in one request.
-
-emCP can automatically split recognized capacity failures into deterministic smaller batches while preserving output order.
-
-Authentication failures, malformed responses, unknown request failures, and terminal single-input context overflow remain distinct typed outcomes rather than being incorrectly treated as batch-size problems.
-
----
-
-### Local-first persistence
-
-Indexes are stored in SQLite using:
-
-- schema-versioned tables
-- FTS5 lexical indexing
-- deterministic little-endian Float32 vector blobs
-- persistent index identity
-- generation metadata
-
-No external vector database is required.
-
-SQLite extension loading is disabled, and no loadable vector extension is required.
-
-The database stays local to the configured repository.
-
----
-
-### Failure-safe orchestration
-
-Expected workflow failures are represented explicitly rather than being handled only through rejected promises.
-
-The workflow layer validates conditions including:
-
-- duplicate tasks
-- missing dependencies
-- dependency cycles
-- duplicate output declarations
-- undeclared runtime outputs
-
-Independent tasks can execute concurrently, while keyed locking serializes only operations that resolve to the same resource key.
-
-Errors retain useful local information while exposing only bounded, sanitized JSON across external interfaces.
-
----
-
-### Offline retrieval evaluation
-
-Library consumers can evaluate ranking quality without contacting an embedding endpoint or opening an index.
-
-Available metrics include:
-
-- Hit@K
-- Precision@K
-- Recall@K
-- Mean Reciprocal Rank
-- MAP@K
-- nDCG@K
-
-This allows changes to retrieval behavior to be tested against deterministic relevance fixtures.
-
----
-
-## Interfaces
-
-emCP is built as three cooperating surfaces:
-
-### Core library
-
-Reusable indexing, retrieval, orchestration, embedding, and persistence components.
-
-### CLI
-
-The `semantic-code-mcp` command provides repository inspection, indexing, health diagnostics, retrieval, and server lifecycle operations.
-
-### MCP server
-
-A stdio Model Context Protocol adapter exposes indexing and retrieval directly to compatible AI agents and development tools.
-
----
-
-## Installation
-
-### Requirements
-
-- Node.js 22.13 or later
-- an OpenAI-compatible embedding endpoint
-
-Install dependencies and build:
-
-```bash
-npm install
-npm run check
-npm run build
-npm run link:command
-```
-
-Verify the command:
-
-```bash
-semantic-code-mcp --help
-```
-
-Dependencies are pinned for repeatable builds.
+1. **Scan.** emCP walks the folder, applies include/exclude rules and `.gitignore`, and always
+   skips secrets, credentials, dependency and build folders, and its own index.
+2. **Chunk.** Each file is split into overlapping chunks on line boundaries, so every result
+   points at exact line numbers.
+3. **Embed.** New or changed chunks are sent to your embedding server. Unchanged chunks keep their
+   stored vectors, so re-indexing is incremental.
+4. **Store.** Chunks, Float32 vectors and a full-text (FTS5) index go into one SQLite file. A
+   build writes a new _generation_ and switches to it only when it is complete, so a failed build
+   never breaks the index you are searching.
+5. **Search.** The query is embedded and compared with every stored vector (exact cosine), and
+   the same query runs as a keyword search. The two ranked lists are merged with reciprocal-rank
+   fusion.
+6. **Return.** Results carry path, line span, the chunk text, and both scores, so you or the agent
+   can open the exact source.
+
+More detail: [`docs/architecture.md`](docs/architecture.md).
 
 ---
 
 ## Quick start
 
-### 1. Start an embedding server
+### Requirements
 
-A dedicated `llama.cpp` embedding server can be used locally.
+- Node.js 22.13 or later (CI runs Node 24)
+- An OpenAI-compatible `/v1/embeddings` endpoint. The examples use
+  [llama.cpp](https://github.com/ggml-org/llama.cpp)'s `llama-server`.
 
-Exact arguments vary between llama.cpp releases, so check:
+### 1. Install the command
 
-```bash
-llama-server --help
+`dist/` is committed, so a clone runs without a build step.
+
+```powershell
+git clone https://github.com/eeveere/emCP.git
+cd emCP
+npm install
+npm link
+semantic-code-mcp --help
 ```
 
-A typical process resembles:
+`npm link` puts `semantic-code-mcp` on your PATH (on Windows it is `semantic-code-mcp.cmd`), so MCP
+clients can start it from any folder.
 
-```bash
-llama-server \
-  -m C:/Models/embedding-model.gguf \
-  --embedding \
-  --host 127.0.0.1 \
-  --port 8081
+### 2. Start an embedding server
+
+Run it in its own terminal and leave it running:
+
+```powershell
+llama-server -m C:\Models\embeddings\nomic-embed-text-v1.5.Q8_0.gguf --embedding --host 127.0.0.1 --port 8081 -c 2048 -b 2048 -ub 2048 -np 1
 ```
 
-Test the endpoint before indexing.
+> **Set `-b` and `-ub` at least as large as your longest chunk.** Embedding models read the
+> whole input in one batch. With a smaller physical batch (`-ub`), llama-server rejects longer
+> chunks, and a single rejected chunk fails the whole index build. emCP's default chunks are up
+> to 900 _estimated_ tokens (words and symbols), which can be more in the model's own tokens. Add
+> `--device` to pick a GPU.
+
+See [Choosing an embedding model](#choosing-an-embedding-model) for other models.
+
+### 3. Point emCP at a folder
 
 PowerShell:
 
 ```powershell
-$body = @{
-  model = 'replace-with-model-id'
-  input = @('connectivity test')
-} | ConvertTo-Json
-
-Invoke-RestMethod `
-  -Method Post `
-  -Uri http://127.0.0.1:8081/v1/embeddings `
-  -ContentType application/json `
-  -Body $body
+$env:SEMANTIC_MCP_ROOT  = 'C:/Projects/example'
+$env:EMBEDDING_BASE_URL = 'http://127.0.0.1:8081/v1'
+$env:EMBEDDING_MODEL    = 'nomic-embed-text-v1.5'
+$env:EMBEDDING_PROFILE  = 'nomic-v1.5'
 ```
 
-No cloud fallback or telemetry is used.
+bash:
+
+```bash
+export SEMANTIC_MCP_ROOT=/home/me/projects/example
+export EMBEDDING_BASE_URL=http://127.0.0.1:8081/v1
+export EMBEDDING_MODEL=nomic-embed-text-v1.5
+export EMBEDDING_PROFILE=nomic-v1.5
+```
+
+`EMBEDDING_MODEL` is the name emCP sends and records with the index. `EMBEDDING_PROFILE` tells emCP
+which prefixes the model expects (see [profiles](#profiles)). The index goes to
+`<root>/.semantic-index/index.db` unless you set `SEMANTIC_MCP_DB`.
+
+### 4. Check, index, search
+
+```powershell
+semantic-code-mcp health     # endpoint reachable, vector size, index state
+semantic-code-mcp preview    # which files would be indexed; sends nothing to the endpoint
+semantic-code-mcp index      # build or incrementally update the index
+semantic-code-mcp search "where are errors sanitized before reaching the client?" --limit 5
+```
+
+Run `index` again after files change; only new or changed chunks are embedded.
+
+Treat results as candidates: open the full file before drawing conclusions. For exhaustive
+exact-string matches, use `grep` or your editor's search.
 
 ---
 
-### 2. Configure emCP
+## Choosing an embedding model
 
-Configuration comes from environment variables and an optional `semantic-code.json` in the repository root.
+emCP works with any model your endpoint serves. These three were run through emCP end to end with
+llama.cpp (Q8_0 GGUF files):
 
-Example:
+| Model                                                                               | Dimensions | emCP settings                                    |
+| ----------------------------------------------------------------------------------- | ---------- | ------------------------------------------------ |
+| [nomic-embed-text-v1.5](https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF) | 768        | `EMBEDDING_PROFILE=nomic-v1.5`                   |
+| [voyage-4-nano](https://huggingface.co/MongoDB/voyage-4-nano-GGUF)                  | 2048       | `custom` profile, prefixes below                 |
+| [EmbeddingGemma-300m](https://huggingface.co/ggml-org/embeddinggemma-300M-GGUF)     | 768        | `custom` profile, prefixes below (differ by use) |
 
-```text
-SEMANTIC_MCP_ROOT=C:/Projects/example
-SEMANTIC_MCP_DB=C:/Projects/example/.semantic-index/index.db
+Server commands as tested (add `--device` for your GPU):
 
-EMBEDDING_BASE_URL=http://127.0.0.1:8081/v1
-EMBEDDING_MODEL=replace-with-model-id
-EMBEDDING_PROFILE=generic
+```powershell
+# voyage-4-nano: needs llama.cpp b11729 or later
+llama-server -m C:\Models\embeddings\voyage-4-nano-Q8_0.gguf --embedding --host 127.0.0.1 --port 8081 -c 2048 -b 2048 -ub 2048 -np 1
+
+# EmbeddingGemma-300m
+llama-server -m C:\Models\embeddings\embeddinggemma-300M-Q8_0.gguf --embedding --host 127.0.0.1 --port 8081 -c 2048 -b 2048 -ub 2048 -np 1
 ```
 
-Example `semantic-code.json`:
+Profile settings for the `custom` models:
+
+```powershell
+# voyage-4-nano
+$env:EMBEDDING_PROFILE           = 'custom'
+$env:EMBEDDING_DOCUMENT_PREFIX   = 'Represent the document for retrieval: '
+$env:EMBEDDING_QUERY_PREFIX      = 'Represent the query for retrieving supporting documents: '
+$env:EMBEDDING_DIAGNOSTIC_PREFIX = 'Represent the query for retrieving supporting documents: '
+
+# EmbeddingGemma-300m (for code, use 'task: code retrieval | query: ' as the query
+# and diagnostic prefix instead)
+$env:EMBEDDING_PROFILE           = 'custom'
+$env:EMBEDDING_DOCUMENT_PREFIX   = 'title: none | text: '
+$env:EMBEDDING_QUERY_PREFIX      = 'task: search result | query: '
+$env:EMBEDDING_DIAGNOSTIC_PREFIX = 'task: search result | query: '
+```
+
+### Measured results
+
+Mean reciprocal rank of the first relevant chunk in the top 10 (MRR@10; 1.0 means it is always
+first). "emCP search" is the ranking emCP uses today (semantic + keyword fusion); "semantic only"
+is the cosine ranking alone, shown for comparison.
+
+| Model                 | Prose: emCP search | Prose: semantic only | Code: emCP search | Code: semantic only |
+| --------------------- | ------------------ | -------------------- | ----------------- | ------------------- |
+| nomic-embed-text-v1.5 | 0.751              | 0.724                | 0.369             | 0.345               |
+| voyage-4-nano         | **0.814**          | 0.792                | **0.522**         | **0.739**           |
+| EmbeddingGemma-300m   | 0.783              | 0.790                | 0.516             | 0.717               |
+
+How these were measured, and what they do not show:
+
+- **Prose:** 39 questions over one English oral-history interview transcript (15 files, 123
+  chunks). **Code:** 40 questions over this repository (327 chunks).
+- One machine, llama.cpp on Vulkan, Q8_0 weights, each model at its full dimension.
+- The question sets are small, and they were written by people who knew where the answers were,
+  so differences of a few hundredths are within noise. Treat the table as a guide, not a ranking.
+- For code, keyword fusion lowers the score of the stronger models: long natural-language
+  questions match nearly every chunk by keyword, and fusion then pushes good semantic matches
+  down. See [Known limits](#known-limits).
+- Qwen3-Embedding-0.6B and jina-code-embeddings-0.5b were also tested. Both scored below
+  voyage-4-nano and EmbeddingGemma on prose; on code, their semantic-only scores (0.633 and 0.639)
+  were below those two models but well above nomic.
+
+Changing the model, its dimensions, or the profile makes the old index incompatible. emCP refuses
+to search it until you run `semantic-code-mcp rebuild --force`.
+
+---
+
+## Using it from an MCP client
+
+`semantic-code-mcp serve` runs an MCP server over stdio. Example for
+[OpenCode](https://opencode.ai) on Windows (on Linux, macOS or WSL use `"semantic-code-mcp"`):
 
 ```json
 {
-  "include": ["src/**/*", "docs/**/*", "*.md"],
-  "exclude": [".git/**", ".semantic-index/**", "node_modules/**", "dist/**", "**/.env*"],
-  "chunking": {
-    "targetTokens": 600,
-    "maximumTokens": 900,
-    "overlapTokens": 100
-  },
-  "search": {
-    "semanticCandidates": 30,
-    "lexicalCandidates": 30,
-    "defaultResults": 8,
-    "maximumResults": 20
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "semantic-search": {
+      "type": "local",
+      "command": ["semantic-code-mcp.cmd", "serve"],
+      "environment": {
+        "SEMANTIC_MCP_ROOT": "C:/Projects/example",
+        "EMBEDDING_BASE_URL": "http://127.0.0.1:8081/v1",
+        "EMBEDDING_MODEL": "nomic-embed-text-v1.5",
+        "EMBEDDING_PROFILE": "nomic-v1.5"
+      },
+      "enabled": true,
+      "timeout": 120000
+    }
   }
 }
 ```
 
-See [`docs/configuration.md`](docs/configuration.md) for all configuration options.
+Tools the server provides:
 
----
+| Tool                      | What it does                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------ |
+| `semantic_search`         | Search the index; optional `limit` and `paths` filters                         |
+| `semantic_index`          | Build or incrementally update the index; `force: true` re-embeds everything    |
+| `semantic_index_status`   | Show the active index and its identity, without contacting the endpoint        |
+| `semantic_health`         | Check configuration, endpoint reachability and index state                     |
+| `semantic_index_preview`  | List the files that would be indexed, without sending anything to the endpoint |
+| `semantic_chunk_preview`  | Show how files would be chunked (metadata only), without embedding             |
+| `semantic_embedding_test` | Send one short test input to the endpoint and report the vector size           |
 
-### 3. Inspect the repository
+To inspect the server by hand:
 
-Before embedding anything:
-
-```bash
-semantic-code-mcp health
-semantic-code-mcp preview
-semantic-code-mcp extract
-```
-
-JSON output is also available:
-
-```bash
-semantic-code-mcp health --json
-semantic-code-mcp preview --json
-semantic-code-mcp extract --json
-```
-
-Preview interfaces expose chunk metadata without returning repository source content.
-
----
-
-### 4. Build the index
-
-```bash
-semantic-code-mcp index
-```
-
-Check its state:
-
-```bash
-semantic-code-mcp status --json
-```
-
-Future runs of `index` automatically reuse compatible unchanged vectors.
-
----
-
-### 5. Search
-
-```bash
-semantic-code-mcp search \
-  "where are errors sanitized?" \
-  --limit 5
-```
-
-Use semantic search when locating code by:
-
-- behavior
-- responsibility
-- architectural purpose
-- concept
-- related terminology
-- approximate identifiers
-
-Use conventional grep or repository search when exhaustive exact-string matching is required.
-
-Search results should be treated as candidate locations. Inspect complete source files before drawing conclusions or making edits.
-
----
-
-## CLI
-
-```text
-semantic-code-mcp health
-semantic-code-mcp health --json
-
-semantic-code-mcp preview
-semantic-code-mcp preview --path src --json
-
-semantic-code-mcp extract
-semantic-code-mcp extract --path src --json
-
-semantic-code-mcp index
-semantic-code-mcp status --json
-
-semantic-code-mcp search "where are errors sanitized?" --limit 5
-
-semantic-code-mcp rebuild --force
-
-semantic-code-mcp embedding-test "hello"
-
-semantic-code-mcp serve
-```
-
-`npm run link:command` installs the executable on the current user's PATH so MCP clients do not need to launch it from the project directory.
-
----
-
-## MCP
-
-Start the stdio server:
-
-```bash
-semantic-code-mcp serve
-```
-
-Or inspect the built server with the official MCP Inspector:
-
-### Windows
-
-```bash
+```powershell
 npx @modelcontextprotocol/inspector semantic-code-mcp.cmd serve
 ```
 
-### macOS / Linux / WSL
+A model does not always pick a tool just because it exists. A line in your agent's project
+instructions helps, for example: _"Use `semantic_search` to find code or text by meaning; use grep
+for exact strings; read the full file before editing."_ More setup notes, including WSL:
+[`docs/opencode-setup.md`](docs/opencode-setup.md).
 
-```bash
-npx @modelcontextprotocol/inspector semantic-code-mcp serve
+---
+
+## Configuration
+
+Environment variables (full list in [`docs/configuration.md`](docs/configuration.md)):
+
+| Variable               | Default                    | Meaning                                          |
+| ---------------------- | -------------------------- | ------------------------------------------------ |
+| `SEMANTIC_MCP_ROOT`    | current directory          | Folder to index                                  |
+| `SEMANTIC_MCP_DB`      | `.semantic-index/index.db` | Index file, relative to the root unless absolute |
+| `EMBEDDING_BASE_URL`   | `http://127.0.0.1:8081/v1` | OpenAI-compatible API base                       |
+| `EMBEDDING_MODEL`      | `embedding-model`          | Model name sent to the endpoint                  |
+| `EMBEDDING_API_KEY`    | unset                      | Optional bearer token; never logged or stored    |
+| `EMBEDDING_PROFILE`    | `generic`                  | `generic`, `nomic-v1.5`, or `custom`             |
+| `EMBEDDING_BATCH_SIZE` | `8`                        | Chunks per embedding request                     |
+
+### Profiles
+
+A profile decides what text is actually sent to the model:
+
+- `generic` sends text unchanged. Use it for models that expect no prefixes.
+- `nomic-v1.5` adds `search_document: ` to chunks and `search_query: ` to queries.
+- `custom` uses your own `EMBEDDING_DOCUMENT_PREFIX`, `EMBEDDING_QUERY_PREFIX` and
+  `EMBEDDING_DIAGNOSTIC_PREFIX`. All three must be set; an empty string is allowed.
+
+emCP never guesses a profile from the model name. The profile is stored with the index, so vectors
+made with different prefixes are never mixed.
+
+### Per-folder settings
+
+An optional `semantic-code.json` in the indexed folder controls what is indexed, chunk sizes and
+result counts. Example for a folder of transcripts, with smaller chunks:
+
+```json
+{
+  "include": ["**/*.txt"],
+  "chunking": { "targetTokens": 120, "maximumTokens": 180, "overlapTokens": 30 },
+  "search": {
+    "semanticCandidates": 30,
+    "lexicalCandidates": 30,
+    "defaultResults": 5,
+    "maximumResults": 10
+  }
+}
 ```
 
-Available MCP functionality includes repository preview, chunk inspection, index status, incremental indexing, and semantic retrieval.
+Without it, emCP indexes `src/**/*`, `docs/**/*` and `*.md`, with chunks of about 600 estimated
+tokens (maximum 900, overlap 100). Security exclusions always apply, even with your own `exclude` list.
 
-The primary retrieval workflow is:
+---
+
+## CLI reference
 
 ```text
-repository
-    ↓
-semantic_index
-    ↓
-persistent local generation
-    ↓
-semantic_search
-    ↓
-candidate source chunks
-    ↓
-agent reads complete files
+semantic-code-mcp health [--json]
+semantic-code-mcp preview [--path <path>] [--json]
+semantic-code-mcp extract [--path <path>] [--json]
+semantic-code-mcp index [--path <path>] [--json]
+semantic-code-mcp status [--json]
+semantic-code-mcp search <query> [--limit <n>] [--path <path>] [--json]
+semantic-code-mcp rebuild --force [--path <path>] [--json]
+semantic-code-mcp embedding-test [text] [--json]
+semantic-code-mcp serve
+semantic-code-mcp --help
 ```
 
-Server logs are written only to `stderr` so MCP's `stdout` transport remains clean.
-
-See [`docs/opencode-setup.md`](docs/opencode-setup.md) for OpenCode configuration examples on Windows and WSL.
+`--path` on `index` and `rebuild` means "this is the whole index now": files outside the given
+paths are dropped from the new generation, not kept.
 
 ---
 
-## Index identity
+## Known limits
 
-A persistent index is bound to the configuration that produced its vectors.
+- **Old generations are never deleted.** Each build that changes something adds a generation, and
+  previous ones stay in the database. Search only reads the active one, but the file grows, and
+  text you removed or corrected is still inside it. Deleting the database file (then running
+  `index`) is currently the way to erase it.
+- **Search compares the query with every stored vector.** That is exact but scales linearly:
+  about 50 ms per search at 327 chunks with a local GPU endpoint, and about 1 s at 20,000 chunks
+  of 2048 dimensions (one Windows desktop). There is no approximate index yet.
+- **One chunk the endpoint rejects fails the whole build.** The previous index stays active. Raise
+  the server's `-b`/`-ub`, or lower `maximumTokens` in `semantic-code.json`.
+- **Keyword fusion can hurt long questions.** The keyword search ORs every word of the query, so a
+  long natural-language question matches most chunks, and fusion can push the best semantic
+  matches down (see the code column above). Short keyword or identifier queries benefit from it.
+- **Token counts are estimates.** Chunk sizes use a word-and-symbol count, not the model's
+  tokenizer, so a chunk can be longer in model tokens than its estimate.
+- **Changing model, dimensions or profile needs `rebuild --force`**, which re-embeds everything.
 
-Identity includes information such as:
+---
 
-- canonical repository root
-- embedding provider
-- endpoint
-- model identifier
-- measured vector dimensions
-- embedding profile
-- profile transformation fingerprint
-- chunker version
-- embedding-text version
-- vector format
+## Safety and privacy
 
-Search validates the current embedding environment against the active generation.
+- Only the configured embedding endpoint receives file content. There is no cloud fallback and no
+  telemetry.
+- Paths given to search or index cannot escape the configured root; symlinks pointing outside it
+  are skipped.
+- `.env` files, credentials, secrets, private keys, `.git`, dependency and build folders, and the
+  index itself are always excluded.
+- `EMBEDDING_API_KEY` is used for requests only; it never appears in the index, reports or logs.
+  Endpoint URLs containing a username or password are refused.
+- The MCP server writes only protocol messages to stdout; diagnostics go to stderr.
 
-Changing an incompatible part of that identity requires:
+---
 
-```bash
-semantic-code-mcp rebuild --force
+## Development
+
+```powershell
+npm install
+npm run check        # type-check, lint, format check, tests
+npm run build        # rebuild dist/ after changing src/
+npm run test:live    # optional: runs against a real embedding endpoint
 ```
 
-Vectors from incompatible generations are never mixed.
-
----
-
-## Repository safety
-
-emCP is intentionally conservative about repository boundaries.
-
-Path filters:
-
-- remain relative to the configured repository
-- cannot escape the repository root
-- apply to both lexical and semantic retrieval
-
-Default exclusions protect common sensitive locations and file types including:
-
-- environment files
-- credentials
-- secrets
-- private keys
-- dependency directories
-- build output
-- Git metadata
-- emCP's own index data
-
-Embedding endpoint credentials are supplied separately and are never included in index identity or status output.
-
----
-
-## Design principles
-
-### Local first
-
-Repository data and persistent retrieval state should remain under the operator's control.
-
-### Explicit over magical
-
-Model behavior, index identity, profile selection, and rebuild boundaries are explicit rather than guessed.
-
-### Failure should preserve the last known-good state
-
-A broken embedding request should not destroy a usable repository index.
-
-### Retrieval should use multiple kinds of evidence
-
-Semantic similarity is useful, but exact lexical information still matters in source code.
-
-### Expensive work should be reusable
-
-Unchanged source should not require repeated embeddings.
-
-### Infrastructure should remain replaceable
-
-Embedding providers, vector search implementations, model-specific text preparation, and external adapters are kept behind defined boundaries.
-
-### Agents should receive candidates, not unquestionable truth
-
-Retrieval narrows the search space. The agent still needs to inspect the relevant source before making decisions.
-
----
+`dist/` is committed so emCP runs straight from a clone. Rebuild and commit it with any change to
+`src/`; CI fails if the committed `dist/` differs from a fresh build. Details:
+[`docs/development.md`](docs/development.md).
 
 ## Documentation
 
-More detailed project documentation lives under [`docs/`](docs/):
-
-- [`architecture.md`](docs/architecture.md) — architecture and implementation contracts
-- [`configuration.md`](docs/configuration.md) — environment and repository configuration
-- [`decisions.md`](docs/decisions.md) — design decisions and rationale
-- [`development.md`](docs/development.md) — development and validation workflow
-- [`opencode-setup.md`](docs/opencode-setup.md) — OpenCode integration
-
-The README is intentionally an overview. The deeper implementation history, contracts, compatibility boundaries, and certification material live in the project documentation.
-
----
-
-## Development status
-
-emCP currently includes:
-
-- safe repository discovery
-- deterministic line-aware extraction
-- OpenAI-compatible embeddings
-- persistent SQLite indexes
-- atomic generation activation
-- exact cosine semantic retrieval
-- SQLite FTS5 lexical retrieval
-- reciprocal-rank fusion
-- incremental vector reuse
-- explicit embedding profiles
-- adaptive batch handling
-- retrieval evaluation
-- CLI tooling
-- MCP integration
-- structured failure handling
-- index compatibility validation
-
-The main generative model endpoint remains outside emCP.
-
-This separation is intentional: emCP provides **retrieval infrastructure**, while the agent or model consuming that retrieval remains independently replaceable.
-
----
+- [`docs/architecture.md`](docs/architecture.md): design and implementation notes by revision
+- [`docs/configuration.md`](docs/configuration.md): every setting
+- [`docs/decisions.md`](docs/decisions.md): design decisions and their reasons
+- [`docs/compatibility.md`](docs/compatibility.md): API and behaviour changes between versions
+- [`docs/development.md`](docs/development.md): development and testing
+- [`docs/opencode-setup.md`](docs/opencode-setup.md): OpenCode on Windows and WSL
 
 ## License
 
