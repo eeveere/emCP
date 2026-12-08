@@ -28,3 +28,11 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
+
+      - name: Committed dist matches a fresh build
+        run: |
+          if [ -n "$(git status --porcelain -- dist)" ]; then
+            echo "dist/ differs from a fresh build of src/. Run npm run build and commit dist/."
+            git status --short -- dist
+            exit 1
+          fi
