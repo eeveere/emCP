@@ -44,3 +44,10 @@ The default `generic@1` input transformation preserves earlier behavior, and wri
 transactionally migrates known schema version 1 databases to schema version 2. Read-only status can
 still describe a version 1 database without modifying it. Selecting another profile intentionally
 makes the old generation incompatible and requires a forced rebuild.
+
+Unreleased: `EmbeddingProvider` gains an optional `describe()` method, and
+`OpenAICompatibleEmbeddingProvider` implements it. Custom providers need no change. With it, search
+no longer sends a dimension probe before the query embedding, so each search makes one embedding
+request instead of two. A query vector whose length differs from the index now returns
+`RetrievalIdentityMismatchError` (previously `InvalidSemanticVectorError`); non-finite query values
+still return `InvalidSemanticVectorError`.

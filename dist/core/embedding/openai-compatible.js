@@ -133,16 +133,18 @@ export class OpenAICompatibleEmbeddingProvider {
     constructor(options) {
         this.options = validateOptions(options);
     }
-    async identify(signal, diagnosticInput = 'semantic-code-mcp dimension probe') {
-        const [vector] = await this.embed([diagnosticInput], signal);
-        if (!vector)
-            throw new EmbeddingError('Dimension probe returned no vector', 'malformed-response');
+    describe() {
         return {
             provider: 'openai-compatible',
             baseUrl: this.options.baseUrl,
             model: this.options.model,
-            dimensions: vector.length,
         };
+    }
+    async identify(signal, diagnosticInput = 'semantic-code-mcp dimension probe') {
+        const [vector] = await this.embed([diagnosticInput], signal);
+        if (!vector)
+            throw new EmbeddingError('Dimension probe returned no vector', 'malformed-response');
+        return { ...this.describe(), dimensions: vector.length };
     }
     async embed(inputs, signal) {
         this.lastAdaptiveSplitCount = 0;

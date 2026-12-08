@@ -61,6 +61,33 @@ class SemanticEmbeddingProvider implements EmbeddingProvider {
   }
 }
 
+/** Same fake, but describes itself, so search must not send a dimension probe. */
+class DescribingEmbeddingProvider extends SemanticEmbeddingProvider {
+  public constructor(
+    private readonly description: EmbeddingIdentity = {
+      provider: 'fake',
+      baseUrl: 'http://127.0.0.1/v1',
+      model: 'semantic-model',
+      dimensions: 2,
+    },
+    private readonly vectorDimensions = 2,
+  ) {
+    super(description);
+  }
+
+  public describe() {
+    const { provider, baseUrl, model } = this.description;
+    return { provider, baseUrl, model };
+  }
+
+  public override async embed(inputs: string[]): Promise<number[][]> {
+    const vectors = await super.embed(inputs);
+    return vectors.map((vector) =>
+      Array.from({ length: this.vectorDimensions }, (_, index) => vector[index] ?? 0.25),
+    );
+  }
+}
+
 async function fixture(): Promise<RuntimeConfig> {
   const root = await mkdtemp(path.join(process.cwd(), '.retrieval-test-'));
   temporaryDirectories.push(root);
@@ -251,6 +278,56 @@ describe('semantic repository retrieval', () => {
     expect(!result.ok && result.error).toBeInstanceOf(RetrievalIdentityMismatchError);
     expect(changedProvider.identifyCalls).toBe(1);
     expect(changedProvider.embedInputs).toEqual([]);
+  });
+
+  it('sends only the query embedding when the provider describes itself', async () => {
+    const config = await fixture();
+    const embeddings = new DescribingEmbeddingProvider();
+    const service = createSemanticCodeService(config, embeddings);
+    expect((await service.buildIndex()).ok).toBe(true);
+    const identifyCallsAfterBuild = embeddings.identifyCalls;
+    const embedCallsAfterBuild = embeddings.embedInputs.length;
+
+    const result = await service.search('authentication behavior', { limit: 1 });
+    expect(result).toMatchObject({ ok: true, value: { results: [{ path: 'src/auth.ts' }] } });
+    expect(embeddings.identifyCalls).toBe(identifyCallsAfterBuild);
+    expect(embeddings.embedInputs.slice(embedCallsAfterBuild)).toEqual([
+      ['authentication behavior'],
+    ]);
+  });
+
+  it('rejects a described model change without any endpoint traffic', async () => {
+    const config = await fixture();
+    expect(
+      (await createSemanticCodeService(config, new DescribingEmbeddingProvider()).buildIndex()).ok,
+    ).toBe(true);
+
+    const changed = new DescribingEmbeddingProvider({
+      provider: 'fake',
+      baseUrl: 'http://127.0.0.1/v1',
+      model: 'different-model',
+      dimensions: 2,
+    });
+    const result = await createSemanticCodeService(config, changed).search('authentication');
+    expect(!result.ok && result.error).toBeInstanceOf(RetrievalIdentityMismatchError);
+    expect(changed.identifyCalls).toBe(0);
+    expect(changed.embedInputs).toEqual([]);
+  });
+
+  it('rejects a dimension change detected from the query vector', async () => {
+    const config = await fixture();
+    expect(
+      (await createSemanticCodeService(config, new DescribingEmbeddingProvider()).buildIndex()).ok,
+    ).toBe(true);
+
+    const resized = new DescribingEmbeddingProvider(undefined, 3);
+    const result = await createSemanticCodeService(config, resized).search('authentication');
+    expect(!result.ok && result.error).toBeInstanceOf(RetrievalIdentityMismatchError);
+    expect(!result.ok && result.error).toMatchObject({
+      details: { activeDimensions: 2, configuredDimensions: 3 },
+    });
+    expect(resized.identifyCalls).toBe(0);
+    expect(resized.embedInputs).toEqual([['authentication']]);
   });
 
   it('separates Nomic document, query, and diagnostic inputs and rejects profile drift', async () => {

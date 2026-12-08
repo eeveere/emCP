@@ -6,6 +6,7 @@ import {
   embeddingProfilesEqual,
   prepareEmbeddingInputs,
   validateEmbeddingProfileIdentity,
+  type EmbeddingEndpointDescription,
   type EmbeddingIdentity,
   type EmbeddingProvider,
 } from '../embedding/index.js';
@@ -110,13 +111,19 @@ function normalizedEndpoint(value: string): string | undefined {
   }
 }
 
-function embeddingIdentityMatches(active: IndexIdentity, current: EmbeddingIdentity): boolean {
+function endpointDescriptionMatches(
+  active: IndexIdentity,
+  current: EmbeddingEndpointDescription,
+): boolean {
   return (
     active.provider === current.provider.trim() &&
     active.baseUrl === normalizedEndpoint(current.baseUrl) &&
-    active.model === current.model.trim() &&
-    active.dimensions === current.dimensions
+    active.model === current.model.trim()
   );
+}
+
+function embeddingIdentityMatches(active: IndexIdentity, current: EmbeddingIdentity): boolean {
+  return endpointDescriptionMatches(active, current) && active.dimensions === current.dimensions;
 }
 
 function comparableRoot(root: string): string {
@@ -334,24 +341,42 @@ export async function searchRepository(
     );
 
     options.signal?.throwIfAborted();
-    const diagnostic = await prepareEmbeddingInputs(
-      embeddingProfile,
-      ['semantic-code-mcp dimension probe'],
-      'diagnostic',
-    );
-    if (!diagnostic.ok) return diagnostic;
-    const currentIdentity = await provider.identify(options.signal, diagnostic.value[0]);
-    embeddingDiagnostics.capture(provider);
-    options.signal?.throwIfAborted();
-    if (!embeddingIdentityMatches(active.identity, currentIdentity)) {
-      return err(
-        new RetrievalIdentityMismatchError({
-          activeModel: active.identity.model,
-          activeDimensions: active.identity.dimensions,
-          configuredModel: currentIdentity.model,
-          configuredDimensions: currentIdentity.dimensions,
-        }),
+    // A provider that can describe itself is checked locally; its dimensions are verified from
+    // the query vector below. Others still embed a dimension probe before the query.
+    const description = provider.describe?.();
+    if (description) {
+      if (!endpointDescriptionMatches(active.identity, description)) {
+        return err(
+          new RetrievalIdentityMismatchError({
+            activeProvider: active.identity.provider,
+            activeBaseUrl: active.identity.baseUrl,
+            activeModel: active.identity.model,
+            configuredProvider: description.provider,
+            configuredBaseUrl: description.baseUrl,
+            configuredModel: description.model,
+          }),
+        );
+      }
+    } else {
+      const diagnostic = await prepareEmbeddingInputs(
+        embeddingProfile,
+        ['semantic-code-mcp dimension probe'],
+        'diagnostic',
       );
+      if (!diagnostic.ok) return diagnostic;
+      const currentIdentity = await provider.identify(options.signal, diagnostic.value[0]);
+      embeddingDiagnostics.capture(provider);
+      options.signal?.throwIfAborted();
+      if (!embeddingIdentityMatches(active.identity, currentIdentity)) {
+        return err(
+          new RetrievalIdentityMismatchError({
+            activeModel: active.identity.model,
+            activeDimensions: active.identity.dimensions,
+            configuredModel: currentIdentity.model,
+            configuredDimensions: currentIdentity.dimensions,
+          }),
+        );
+      }
     }
 
     const preparedQuery = await prepareEmbeddingInputs(
@@ -369,16 +394,18 @@ export async function searchRepository(
         new InvalidSemanticVectorError('Embedding provider did not return one query vector'),
       );
     }
-    if (
-      queryVector.length !== active.identity.dimensions ||
-      queryVector.some((value) => !Number.isFinite(value))
-    ) {
+    if (queryVector.length !== active.identity.dimensions) {
       return err(
-        new InvalidSemanticVectorError('Query vector does not match the active index identity', {
-          actualDimensions: queryVector.length,
-          expectedDimensions: active.identity.dimensions,
+        new RetrievalIdentityMismatchError({
+          activeModel: active.identity.model,
+          activeDimensions: active.identity.dimensions,
+          configuredModel: description?.model ?? active.identity.model,
+          configuredDimensions: queryVector.length,
         }),
       );
+    }
+    if (queryVector.some((value) => !Number.isFinite(value))) {
+      return err(new InvalidSemanticVectorError('Query vector contains non-finite values'));
     }
     if (queryVector.every((value) => value === 0)) {
       return err(new InvalidSemanticVectorError('Query vector must not be a zero vector'));

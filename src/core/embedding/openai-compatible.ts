@@ -1,6 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import { EmbeddingError } from './errors.js';
 import type {
+  EmbeddingEndpointDescription,
   EmbeddingIdentity,
   EmbeddingProvider,
   EmbeddingProviderDiagnostics,
@@ -202,6 +203,14 @@ export class OpenAICompatibleEmbeddingProvider implements EmbeddingProvider {
     this.options = validateOptions(options);
   }
 
+  public describe(): EmbeddingEndpointDescription {
+    return {
+      provider: 'openai-compatible',
+      baseUrl: this.options.baseUrl,
+      model: this.options.model,
+    };
+  }
+
   public async identify(
     signal?: AbortSignal,
     diagnosticInput = 'semantic-code-mcp dimension probe',
@@ -209,12 +218,7 @@ export class OpenAICompatibleEmbeddingProvider implements EmbeddingProvider {
     const [vector] = await this.embed([diagnosticInput], signal);
     if (!vector)
       throw new EmbeddingError('Dimension probe returned no vector', 'malformed-response');
-    return {
-      provider: 'openai-compatible',
-      baseUrl: this.options.baseUrl,
-      model: this.options.model,
-      dimensions: vector.length,
-    };
+    return { ...this.describe(), dimensions: vector.length };
   }
 
   public async embed(inputs: string[], signal?: AbortSignal): Promise<number[][]> {

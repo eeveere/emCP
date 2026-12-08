@@ -13,6 +13,7 @@ export {
 } from './profiles.js';
 export { validateEmbeddingResponse } from './validation.js';
 export type {
+  EmbeddingEndpointDescription,
   EmbeddingIdentity,
   EmbeddingInputProfile,
   EmbeddingOperationSummary,

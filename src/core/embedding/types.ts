@@ -7,10 +7,19 @@ export interface EmbeddingIdentity {
   dimensions: number;
 }
 
+/** The configured part of an embedding identity, known without contacting the endpoint. */
+export type EmbeddingEndpointDescription = Omit<EmbeddingIdentity, 'dimensions'>;
+
 export interface EmbeddingProvider {
   identify(signal?: AbortSignal, diagnosticInput?: string): Promise<EmbeddingIdentity>;
   embed(inputs: string[], signal?: AbortSignal): Promise<number[][]>;
   diagnostics?(): EmbeddingProviderDiagnostics;
+  /**
+   * Optional. Returns provider, base URL, and model without a request. When present, search
+   * checks these locally and verifies dimensions from the query vector, instead of embedding a
+   * separate dimension probe before every query.
+   */
+  describe?(): EmbeddingEndpointDescription;
 }
 
 export type EmbeddingPurpose = 'diagnostic' | 'document' | 'query';

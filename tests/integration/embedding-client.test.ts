@@ -43,6 +43,25 @@ describe('OpenAICompatibleEmbeddingProvider', () => {
     expect(identity.dimensions).toBe(4);
   });
 
+  it('describes its configured endpoint without a request or the token', async () => {
+    const server = await startFakeEmbeddingServer();
+    servers.push(server);
+    const provider = new OpenAICompatibleEmbeddingProvider({
+      baseUrl: server.baseUrl,
+      model: 'fake-model',
+      apiKey: 'top-secret',
+      maximumRetries: 0,
+    });
+    const description = provider.describe();
+    expect(description).toEqual({
+      provider: 'openai-compatible',
+      baseUrl: server.baseUrl,
+      model: 'fake-model',
+    });
+    expect(server.requests).toHaveLength(0);
+    expect(JSON.stringify(description)).not.toContain('top-secret');
+  });
+
   it('retries bounded transient failures', async () => {
     const server = await startFakeEmbeddingServer({ failuresBeforeSuccess: 2 });
     servers.push(server);
