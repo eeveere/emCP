@@ -1,6 +1,6 @@
 {
   "name": "semantic-code-mcp",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Local semantic code search for MCP-compatible tools",
   "type": "module",
   "private": true,

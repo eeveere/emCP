@@ -1,7 +1,7 @@
 # Compatibility
 
 Version 0.2.x kept a one-release set of source aliases while callers adopted the explicit Revision 3
-names. As announced, version 0.3.0 removed those aliases; they remain absent in 0.7.0. Use the
+names. As announced, version 0.3.0 removed those aliases; they remain absent in 0.8.0. Use the
 replacements below.
 
 | Removed 0.2.x name           | 0.3.0 name                       |
@@ -45,14 +45,14 @@ transactionally migrates known schema version 1 databases to schema version 2. R
 still describe a version 1 database without modifying it. Selecting another profile intentionally
 makes the old generation incompatible and requires a forced rebuild.
 
-Unreleased: `EmbeddingProvider` gains an optional `describe()` method, and
+Version 0.8.0: `EmbeddingProvider` gains an optional `describe()` method, and
 `OpenAICompatibleEmbeddingProvider` implements it. Custom providers need no change. With it, search
 no longer sends a dimension probe before the query embedding, so each search makes one embedding
 request instead of two. A query vector whose length differs from the index now returns
 `RetrievalIdentityMismatchError` (previously `InvalidSemanticVectorError`); non-finite query values
 still return `InvalidSemanticVectorError`.
 
-Unreleased: search reads stored vectors as `Float32Array` views instead of copying each value into
+Version 0.8.0: search reads stored vectors as `Float32Array` views instead of copying each value into
 a JavaScript array, which removes most of the per-search cost on large indexes. The new exported
 type `VectorValues` (`readonly number[] | Float32Array`) is now the type of
 `StoredSemanticChunk.vector`, `VectorSearchCandidate.vector`, and the `queryVector` parameter of

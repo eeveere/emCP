@@ -73,7 +73,7 @@ The backend is injected through a protocol-independent interface so a future nat
 implementation does not change the application, CLI, or MCP contract. Searches validate provider,
 endpoint, model, and dimensions against the generation before using the query vector.
 
-Amended after 0.7.0: a provider that implements the optional `describe()` (the built-in
+Amended in 0.8.0: a provider that implements the optional `describe()` (the built-in
 OpenAI-compatible provider does) has provider, endpoint, and model checked locally before any
 request, and its dimensions checked from the query vector itself, so a search sends one embedding
 request instead of a dimension probe plus the query. A dimension mismatch still fails with
