@@ -41,4 +41,5 @@ export type {
   VectorSearchCandidate,
   VectorSearchEngine,
   VectorSearchMatch,
+  VectorValues,
 } from './types.js';

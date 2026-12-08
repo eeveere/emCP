@@ -6,5 +6,5 @@ export { buildLexicalMatchExpression, SQLiteFts5LexicalSearch } from './lexical.
 export { searchRepository } from './search.js';
 export { readActiveGenerationChunks } from './sqlite-reader.js';
 export { MAXIMUM_LEXICAL_QUERY_TERMS, MAXIMUM_SEMANTIC_PATH_FILTERS, MAXIMUM_SEMANTIC_QUERY_LENGTH, RECIPROCAL_RANK_FUSION_CONSTANT, } from './types.js';
-export type { HybridFusionCandidate, HybridFusionEngine, HybridFusionMatch, LexicalSearchEngine, LexicalSearchMatch, LexicalSearchRequest, ReadSemanticChunks, RetrievalDependencies, RetrievalEvaluationCase, RetrievalEvaluationCaseReport, RetrievalEvaluationMetrics, RetrievalEvaluationReport, SearchRepository, SemanticSearchOptions, SemanticSearchReport, SemanticSearchResult, StoredSemanticChunk, VectorSearchCandidate, VectorSearchEngine, VectorSearchMatch, } from './types.js';
+export type { HybridFusionCandidate, HybridFusionEngine, HybridFusionMatch, LexicalSearchEngine, LexicalSearchMatch, LexicalSearchRequest, ReadSemanticChunks, RetrievalDependencies, RetrievalEvaluationCase, RetrievalEvaluationCaseReport, RetrievalEvaluationMetrics, RetrievalEvaluationReport, SearchRepository, SemanticSearchOptions, SemanticSearchReport, SemanticSearchResult, StoredSemanticChunk, VectorSearchCandidate, VectorSearchEngine, VectorSearchMatch, VectorValues, } from './types.js';
 //# sourceMappingURL=index.d.ts.map

@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { decodeFloat32Vector } from '../indexing/index.js';
+import { decodeFloat32VectorView } from '../indexing/index.js';
 import { err, ok } from '../result/index.js';
 import { RetrievalStorageError } from './errors.js';
 function requiredString(row, key) {
@@ -36,7 +36,7 @@ export function readActiveGenerationChunks(databasePath, generationId, dimension
             const bytes = row.vector;
             if (!(bytes instanceof Uint8Array))
                 throw new Error('Search row vector is not binary data');
-            const decoded = decodeFloat32Vector(bytes, dimensions);
+            const decoded = decodeFloat32VectorView(bytes, dimensions);
             if (!decoded.ok)
                 return decoded;
             chunks.push({

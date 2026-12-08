@@ -51,3 +51,12 @@ no longer sends a dimension probe before the query embedding, so each search mak
 request instead of two. A query vector whose length differs from the index now returns
 `RetrievalIdentityMismatchError` (previously `InvalidSemanticVectorError`); non-finite query values
 still return `InvalidSemanticVectorError`.
+
+Unreleased: search reads stored vectors as `Float32Array` views instead of copying each value into
+a JavaScript array, which removes most of the per-search cost on large indexes. The new exported
+type `VectorValues` (`readonly number[] | Float32Array`) is now the type of
+`StoredSemanticChunk.vector`, `VectorSearchCandidate.vector`, and the `queryVector` parameter of
+`VectorSearchEngine.search`. A custom vector-search engine should use only indexing, `length`, and
+iteration on vectors; array-only methods such as `concat` or `map` returning `number[]` are not
+available on `Float32Array`. `decodeFloat32Vector` is unchanged; `decodeFloat32VectorView` is new.
+Scores and rankings are unchanged, because the stored values were already Float32.

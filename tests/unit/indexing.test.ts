@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   decodeFloat32Vector,
+  decodeFloat32VectorView,
   encodeFloat32Vector,
   IndexBusyError,
   IndexGenerationChangedError,
@@ -97,6 +98,31 @@ describe('portable vector blobs', () => {
     if (!encoded.ok) return;
     const decoded = decodeFloat32Vector(encoded.value, 2);
     expect(decoded).toEqual({ ok: true, value: [1, -2] });
+  });
+
+  it('decodes stored blobs to Float32Array views with the same values', () => {
+    const encoded = encodeFloat32Vector([1, -2, 0.5], 3);
+    if (!encoded.ok) throw encoded.error;
+    const decoded = decodeFloat32VectorView(encoded.value, 3);
+    if (!decoded.ok) throw decoded.error;
+    expect(decoded.value).toBeInstanceOf(Float32Array);
+    expect([...decoded.value]).toEqual([1, -2, 0.5]);
+    expect(decodeFloat32VectorView(encoded.value, 2).ok).toBe(false);
+    expect(decodeFloat32VectorView(new Uint8Array(5)).ok).toBe(false);
+  });
+
+  it('copies a blob that shares or misaligns its buffer instead of aliasing it', () => {
+    const encoded = encodeFloat32Vector([3, 4], 2);
+    if (!encoded.ok) throw encoded.error;
+    const shared = new Uint8Array(1 + encoded.value.byteLength + 4);
+    shared.set(encoded.value, 1);
+    const blob = shared.subarray(1, 1 + encoded.value.byteLength);
+    const decoded = decodeFloat32VectorView(blob, 2);
+    if (!decoded.ok) throw decoded.error;
+    expect([...decoded.value]).toEqual([3, 4]);
+    expect(decoded.value.buffer).not.toBe(shared.buffer);
+    shared.fill(0);
+    expect([...decoded.value]).toEqual([3, 4]);
   });
 
   it('rejects malformed dimensions and non-finite values', () => {

@@ -45,14 +45,26 @@ export class ExactCosineVectorSearch {
                 return err(new InvalidSemanticVectorError('Vector candidates must have unique non-negative keys'));
             }
             keys.add(candidate.key);
-            const validation = validateVector(candidate.vector, queryVector.length, `Candidate vector ${candidate.key}`);
-            if (!validation.ok)
-                return validation;
-            let dotProduct = 0;
-            for (let index = 0; index < queryVector.length; index += 1) {
-                dotProduct += (queryVector[index] ?? 0) * (candidate.vector[index] ?? 0);
+            const vector = candidate.vector;
+            const dimensions = queryVector.length;
+            if (vector.length !== dimensions) {
+                return err(new InvalidSemanticVectorError(`Candidate vector ${candidate.key} dimensions do not match`, {
+                    actualDimensions: vector.length,
+                    expectedDimensions: dimensions,
+                }));
             }
-            const candidateMagnitude = squaredMagnitude(candidate.vector);
+            // One indexed pass: finiteness check, dot product, and magnitude. The sums run in the same
+            // index order as separate passes would, so scores are identical.
+            let dotProduct = 0;
+            let candidateMagnitude = 0;
+            for (let index = 0; index < dimensions; index += 1) {
+                const value = vector[index] ?? Number.NaN;
+                if (!Number.isFinite(value)) {
+                    return err(new InvalidSemanticVectorError(`Candidate vector ${candidate.key} must contain finite values`));
+                }
+                dotProduct += (queryVector[index] ?? 0) * value;
+                candidateMagnitude += value * value;
+            }
             if (!Number.isFinite(candidateMagnitude) || !Number.isFinite(dotProduct)) {
                 return err(new InvalidSemanticVectorError(`Candidate vector ${candidate.key} cannot be scored`));
             }

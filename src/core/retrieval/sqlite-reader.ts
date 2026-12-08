@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
-import { decodeFloat32Vector } from '../indexing/index.js';
+import { decodeFloat32VectorView } from '../indexing/index.js';
 import { err, ok, type Result } from '../result/index.js';
 import { RetrievalStorageError } from './errors.js';
 import type { StoredSemanticChunk } from './types.js';
@@ -44,7 +44,7 @@ export function readActiveGenerationChunks(
     for (const row of rows) {
       const bytes = row.vector;
       if (!(bytes instanceof Uint8Array)) throw new Error('Search row vector is not binary data');
-      const decoded = decodeFloat32Vector(bytes, dimensions);
+      const decoded = decodeFloat32VectorView(bytes, dimensions);
       if (!decoded.ok) return decoded;
       chunks.push({
         sequence: requiredNumber(row, 'sequence'),

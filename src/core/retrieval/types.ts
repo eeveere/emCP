@@ -43,9 +43,16 @@ export interface SemanticSearchReport {
   embedding?: EmbeddingOperationSummary;
 }
 
+/**
+ * Vector values as search handles them. Stored vectors are read as Float32Array views over the
+ * index blobs; query vectors from a provider are number arrays. Use only indexing, `length`, and
+ * iteration so both forms work.
+ */
+export type VectorValues = readonly number[] | Float32Array;
+
 export interface VectorSearchCandidate {
   key: number;
-  vector: readonly number[];
+  vector: VectorValues;
 }
 
 export interface VectorSearchMatch {
@@ -55,7 +62,7 @@ export interface VectorSearchMatch {
 
 export interface VectorSearchEngine {
   search(
-    queryVector: readonly number[],
+    queryVector: VectorValues,
     candidates: readonly VectorSearchCandidate[],
     limit: number,
   ): Result<readonly VectorSearchMatch[]>;
@@ -107,7 +114,7 @@ export interface StoredSemanticChunk {
   endLine: number;
   tokenCount: number;
   content: string;
-  vector: readonly number[];
+  vector: VectorValues;
 }
 
 export type ReadSemanticChunks = (
